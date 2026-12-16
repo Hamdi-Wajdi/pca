@@ -4,6 +4,18 @@ Ce projet académique implémente une **infrastructure N-tiers hautement disponi
 
 ---
 
+## 🖼️ Schéma d'Architecture
+
+<p align="center">
+  <img src="Architecture%20web%20haute%20disponibilit%C3%A9%20en%20quatre%20niveaux.png"
+       alt="Architecture web haute disponibilité en quatre niveaux"
+       width="100%">
+</p>
+
+> Ce schéma illustre les quatre niveaux de l'architecture : équilibrage de charge (Keepalived/HAProxy), tier Web (Nginx), tier Applicatif (API Flask) et tier Base de données (MySQL).
+
+---
+
 ## 🔒 Règles de Sécurité Respectées
 - **SELinux** : Strictement configuré en mode **`Enforcing`** (avec application des booléens et contextes requis).
 - **firewalld** : Démon actif en permanence (ouverture du protocole VRRP 112 et des ports HTTP/HTTPS/Stats).
