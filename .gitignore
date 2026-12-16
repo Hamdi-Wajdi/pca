@@ -1,0 +1,13 @@
+# Secrets et variables d'environnement
+.env
+docker/.env
+*.bat
+
+# Données persistantes locales
+*.log
+__pycache__/
+*.pyc
+
+# Rapports SCAP
+reports/*.html
+reports/*.xml

@@ -1,0 +1,27 @@
+[req]
+default_bits       = 2048
+prompt             = no
+default_md         = sha256
+distinguished_name = dn
+req_extensions     = req_ext
+
+[dn]
+C  = FR
+ST = IDF
+L  = Paris
+O  = PCA Academique HA
+OU = CyberSecurite
+CN = pca.local
+
+[req_ext]
+subjectAltName = @alt_names
+
+[alt_names]
+DNS.1 = pca.local
+DNS.2 = *.pca.local
+DNS.3 = lb.pca.local
+DNS.4 = lb1.pca.local
+DNS.5 = lb2.pca.local
+IP.1  = 192.168.15.200
+IP.2  = 192.168.15.217
+IP.3  = 192.168.15.129

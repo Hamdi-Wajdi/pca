@@ -1,0 +1,248 @@
+version: '3.8'
+
+# ==============================================================================
+# ARCHITECTURE N-TIERS HAUTE DISPONIBILITÉ (HA)
+# Tiers : Web (Nginx x2) -> App (Flask x3) -> DB (MariaDB Galera x3)
+# ==============================================================================
+
+services:
+  # ============================================================================
+  # TIER 1 : PRÉSENTATION / PROXY INVERSE (2 INSTANCES NGINX)
+  # ============================================================================
+  web01:
+    image: nginx:alpine
+    container_name: web01
+    ports:
+      - "${WEB_PORT_01:-8081}:80"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+    networks:
+      - frontend-net
+      - backend-net
+    depends_on:
+      app01:
+        condition: service_healthy
+      app02:
+        condition: service_healthy
+      app03:
+        condition: service_healthy
+    restart: always
+
+  web02:
+    image: nginx:alpine
+    container_name: web02
+    ports:
+      - "${WEB_PORT_02:-8082}:80"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+    networks:
+      - frontend-net
+      - backend-net
+    depends_on:
+      app01:
+        condition: service_healthy
+      app02:
+        condition: service_healthy
+      app03:
+        condition: service_healthy
+    restart: always
+
+  # ============================================================================
+  # TIER 2 : TRAITEMENT MÉTIER (3 RÉPLICAS APPLICATIFS PYTHON / FLASK)
+  # ============================================================================
+  app01:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: app01
+    environment:
+      - DB_HOST=mariadb-node1
+      - DB_PORT=3306
+      - DB_NAME=${MYSQL_DATABASE}
+      - DB_USER=${MYSQL_USER}
+      - DB_PASSWORD=${MYSQL_PASSWORD}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    networks:
+      - backend-net
+      - db-net
+    depends_on:
+      mariadb-node1:
+        condition: service_healthy
+    restart: always
+
+  app02:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: app02
+    environment:
+      - DB_HOST=mariadb-node1
+      - DB_PORT=3306
+      - DB_NAME=${MYSQL_DATABASE}
+      - DB_USER=${MYSQL_USER}
+      - DB_PASSWORD=${MYSQL_PASSWORD}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    networks:
+      - backend-net
+      - db-net
+    depends_on:
+      mariadb-node1:
+        condition: service_healthy
+    restart: always
+
+  app03:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    container_name: app03
+    environment:
+      - DB_HOST=mariadb-node1
+      - DB_PORT=3306
+      - DB_NAME=${MYSQL_DATABASE}
+      - DB_USER=${MYSQL_USER}
+      - DB_PASSWORD=${MYSQL_PASSWORD}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    networks:
+      - backend-net
+      - db-net
+    depends_on:
+      mariadb-node1:
+        condition: service_healthy
+    restart: always
+
+  # ============================================================================
+  # TIER 3 : PERSISTANCE & DONNÉES (CLUSTER MARIADB GALERA 3 NŒUDS)
+  # ============================================================================
+  mariadb-node1:
+    image: mariadb:10.11
+    container_name: mariadb-node1
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+    command:
+      - --wsrep-on=ON
+      - --wsrep-cluster-name=${GALERA_CLUSTER_NAME:-galera_ha_cluster}
+      - --wsrep-cluster-address=gcomm://mariadb-node1,mariadb-node2,mariadb-node3
+      - --wsrep-node-name=mariadb-node1
+      - --wsrep-node-address=mariadb-node1
+      - --binlog-format=ROW
+      - --default-storage-engine=InnoDB
+      - --innodb-autoinc-lock-mode=2
+      - --wsrep-new-cluster
+    volumes:
+      - mariadb_data_node1:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - db-net
+    restart: always
+
+  mariadb-node2:
+    image: mariadb:10.11
+    container_name: mariadb-node2
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+    command:
+      - --wsrep-on=ON
+      - --wsrep-cluster-name=${GALERA_CLUSTER_NAME:-galera_ha_cluster}
+      - --wsrep-cluster-address=gcomm://mariadb-node1,mariadb-node2,mariadb-node3
+      - --wsrep-node-name=mariadb-node2
+      - --wsrep-node-address=mariadb-node2
+      - --binlog-format=ROW
+      - --default-storage-engine=InnoDB
+      - --innodb-autoinc-lock-mode=2
+    volumes:
+      - mariadb_data_node2:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - db-net
+    depends_on:
+      mariadb-node1:
+        condition: service_healthy
+    restart: always
+
+  mariadb-node3:
+    image: mariadb:10.11
+    container_name: mariadb-node3
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - MYSQL_DATABASE=${MYSQL_DATABASE}
+      - MYSQL_USER=${MYSQL_USER}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+    command:
+      - --wsrep-on=ON
+      - --wsrep-cluster-name=${GALERA_CLUSTER_NAME:-galera_ha_cluster}
+      - --wsrep-cluster-address=gcomm://mariadb-node1,mariadb-node2,mariadb-node3
+      - --wsrep-node-name=mariadb-node3
+      - --wsrep-node-address=mariadb-node3
+      - --binlog-format=ROW
+      - --default-storage-engine=InnoDB
+      - --innodb-autoinc-lock-mode=2
+    volumes:
+      - mariadb_data_node3:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - db-net
+    depends_on:
+      mariadb-node1:
+        condition: service_healthy
+    restart: always
+
+# ==============================================================================
+# SEGMENTATION RÉSEAUX N-TIERS (ISOLATION STRICTE)
+# ==============================================================================
+networks:
+  frontend-net:
+    driver: bridge
+  backend-net:
+    driver: bridge
+  db-net:
+    driver: bridge
+    internal: true # Aucun accès vers l'extérieur : isolation absolue des données
+
+# ==============================================================================
+# VOLUMES PERSISTANTS
+# ==============================================================================
+volumes:
+  mariadb_data_node1:
+    driver: local
+  mariadb_data_node2:
+    driver: local
+  mariadb_data_node3:
+    driver: local

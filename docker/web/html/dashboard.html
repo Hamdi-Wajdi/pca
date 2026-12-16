@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="fr" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Tiers HA | RHEL 9.6</title>
+    <!-- Styles Locaux (Aucun CDN ni dépendance externe) -->
+    <link rel="stylesheet" href="css/bootstrap.min.css">
+    <link rel="stylesheet" href="css/style.css">
+    <style>
+        /* Pastilles lumineuses d'état pour les Tiers */
+        .tier-card {
+            border-width: 2px;
+            transition: all 0.3s ease;
+            position: relative;
+        }
+
+        .tier-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.6rem;
+            padding: 0.4rem 0.85rem;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+            font-weight: 700;
+        }
+
+        .indicator-up {
+            background-color: rgba(16, 185, 129, 0.15);
+            color: #34d399;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+        }
+
+        .indicator-down {
+            background-color: rgba(239, 68, 68, 0.15);
+            color: #f87171;
+            border: 1px solid rgba(239, 68, 68, 0.4);
+        }
+
+        .dot-pulse-green {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #10b981;
+            box-shadow: 0 0 12px #10b981;
+            animation: pulse-green 2s infinite;
+        }
+
+        .dot-pulse-red {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #ef4444;
+            box-shadow: 0 0 12px #ef4444;
+            animation: pulse-red 1.2s infinite;
+        }
+
+        @keyframes pulse-green {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+
+        @keyframes pulse-red {
+            0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .tier-badge-number {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #94a3b8;
+            font-weight: 600;
+        }
+
+        .refresh-pill {
+            background: rgba(15, 23, 42, 0.8);
+            border: 1px solid #334155;
+            padding: 0.35rem 0.85rem;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+            color: #94a3b8;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Barre de Navigation Moderne -->
+    <nav class="navbar navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+                    <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+                    <line x1="6" y1="6" x2="6.01" y2="6"></line>
+                    <line x1="6" y1="18" x2="6.01" y2="18"></line>
+                </svg>
+                <span>PCA Cluster HA</span>
+            </a>
+            <ul class="navbar-nav">
+                <li><a class="nav-link" href="/">Accueil</a></li>
+                <li><a class="nav-link active text-info fw-bold" href="/dashboard">Dashboard Tiers</a></li>
+                <li><a class="nav-link open-sql-modal-btn" href="#">Test SQL (/db)</a></li>
+                <li><a class="nav-link open-health-modal-btn" href="#">Sonde (/health)</a></li>
+                <li><a class="nav-link text-warning stats-link-nav" href="https://pca.local:8404/stats" target="_blank">Supervision (:8404)</a></li>
+            </ul>
+        </div>
+    </nav>
+
+    <!-- Section Héro du Dashboard -->
+    <section class="hero-section text-center" style="padding: 2.5rem 0 2rem;">
+        <div class="container">
+            <div class="d-flex justify-content-center align-items-center gap-3 mb-2">
+                <span class="refresh-pill">
+                    <span id="countdownText">&orarr; Rafraîchissement automatique : <strong>2s</strong></span>
+                </span>
+                <span id="globalClusterStatus" class="tier-indicator indicator-up">
+                    <span class="dot-pulse-green" id="globalDot"></span>
+                    <span id="globalStatusLabel">Cluster Opérationnel</span>
+                </span>
+            </div>
+            <h1 class="hero-title" style="font-size: 2.2rem;">Supervision en Direct des 4 Tiers</h1>
+            <p class="hero-subtitle" style="font-size: 1rem;">
+                État de santé instantané des couches Haute Disponibilité (Sondes actives toutes les 2 secondes).
+            </p>
+        </div>
+    </section>
+
+    <!-- Grille des 4 Tiers -->
+    <main class="container py-4">
+        <div class="row">
+
+            <!-- TIER 0 : LOAD BALANCER & VRRP -->
+            <div class="col-lg-6 col-12 mb-4">
+                <div class="card tier-card h-100" id="cardTier0">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="tier-badge-number">Palier d'Accès & Routage</div>
+                            <h4 class="mb-0 text-info">Tier 0 : Load Balancer (HA)</h4>
+                        </div>
+                        <span id="pillTier0" class="tier-indicator indicator-up">
+                            <span class="dot-pulse-green" id="dotTier0"></span>
+                            <span id="labelTier0">UP</span>
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted mb-2">Composants : <strong>HAProxy 2.8 + Keepalived VRRP</strong></p>
+                        <div class="metric-box mb-3 text-start p-3" style="background: rgba(15, 23, 42, 0.6);">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Adresse VIP partagée :</span>
+                                <strong class="text-info" id="vipTier0">192.168.15.200</strong>
+                            </div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Protocole redondance :</span>
+                                <span>VRRP (IP Proto 112)</span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Terminaison SSL :</span>
+                                <span class="text-success">TLS 1.2 / 1.3 Chiffré</span>
+                            </div>
+                        </div>
+                        <p class="mb-0" id="detailsTier0" style="font-size: 0.9rem; color: #cbd5e1;">
+                            Écoute sur les ports 80/443 avec basculement automatique sur LB2.
+                        </p>
+                    </div>
+                    <div class="card-footer d-flex justify-content-between text-muted" style="font-size: 0.8rem;">
+                        <span>Sonde : <code>chk_haproxy.sh</code></span>
+                        <span id="lastCheckTier0">Vérifié à l'instant</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TIER 1 : WEB / REVERSE PROXY NGINX -->
+            <div class="col-lg-6 col-12 mb-4">
+                <div class="card tier-card h-100" id="cardTier1">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="tier-badge-number">Palier Présentation</div>
+                            <h4 class="mb-0 text-primary">Tier 1 : Serveurs Web</h4>
+                        </div>
+                        <span id="pillTier1" class="tier-indicator indicator-up">
+                            <span class="dot-pulse-green" id="dotTier1"></span>
+                            <span id="labelTier1">UP</span>
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted mb-2">Composants : <strong>Nginx Reverse Proxy (2 Conteneurs)</strong></p>
+                        <div class="metric-box mb-3 text-start p-3" style="background: rgba(15, 23, 42, 0.6);">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Instances actives :</span>
+                                <strong class="text-primary" id="instancesTier1">web01 (8081) / web02 (8082)</strong>
+                            </div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Algorithme de charge :</span>
+                                <span>Round-Robin</span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Assainissement flux :</span>
+                                <span class="text-success">Headers X-Forwarded-For</span>
+                            </div>
+                        </div>
+                        <p class="mb-0" id="detailsTier1" style="font-size: 0.9rem; color: #cbd5e1;">
+                            Sert les contenus statiques et relaie les requêtes applicatives.
+                        </p>
+                    </div>
+                    <div class="card-footer d-flex justify-content-between text-muted" style="font-size: 0.8rem;">
+                        <span>Sonde : <code>/nginx-health</code></span>
+                        <span id="lastCheckTier1">Vérifié à l'instant</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TIER 2 : APPLICATION FLASK REST -->
+            <div class="col-lg-6 col-12 mb-4">
+                <div class="card tier-card h-100" id="cardTier2">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="tier-badge-number">Palier Métier / Traitement</div>
+                            <h4 class="mb-0 text-success">Tier 2 : Serveurs Applicatifs</h4>
+                        </div>
+                        <span id="pillTier2" class="tier-indicator indicator-up">
+                            <span class="dot-pulse-green" id="dotTier2"></span>
+                            <span id="labelTier2">UP</span>
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted mb-2">Composants : <strong>Python Flask (3 Réplicas Gunicorn)</strong></p>
+                        <div class="metric-box mb-3 text-start p-3" style="background: rgba(15, 23, 42, 0.6);">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Réplica ayant répondu :</span>
+                                <strong class="text-success" id="activeNodeTier2">app01..03</strong>
+                            </div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Sécurité processus :</span>
+                                <span class="badge bg-success">Non-Root (UID 10001)</span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Réseau d'isolation :</span>
+                                <span>backend-net & db-net</span>
+                            </div>
+                        </div>
+                        <p class="mb-0" id="detailsTier2" style="font-size: 0.9rem; color: #cbd5e1;">
+                            Gère les transactions métier et communique avec la persistance.
+                        </p>
+                    </div>
+                    <div class="card-footer d-flex justify-content-between text-muted" style="font-size: 0.8rem;">
+                        <span>Sonde : <code>/api/health</code></span>
+                        <span id="lastCheckTier2">Vérifié à l'instant</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TIER 3 : BASE DE DONNÉES MARIADB GALERA -->
+            <div class="col-lg-6 col-12 mb-4">
+                <div class="card tier-card h-100" id="cardTier3">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <div>
+                            <div class="tier-badge-number">Palier Données / Persistance</div>
+                            <h4 class="mb-0 text-warning">Tier 3 : Base de Données</h4>
+                        </div>
+                        <span id="pillTier3" class="tier-indicator indicator-up">
+                            <span class="dot-pulse-green" id="dotTier3"></span>
+                            <span id="labelTier3">UP</span>
+                        </span>
+                    </div>
+                    <div class="card-body">
+                        <p class="text-muted mb-2">Composants : <strong>MariaDB Galera Cluster (3 Nœuds)</strong></p>
+                        <div class="metric-box mb-3 text-start p-3" style="background: rgba(15, 23, 42, 0.6);">
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">Taille du cluster synchrone :</span>
+                                <strong class="text-warning" id="clusterSizeTier3">3 / 3 Nœuds</strong>
+                            </div>
+                            <div class="d-flex justify-content-between mb-1">
+                                <span class="text-muted">État du Quorum Galera :</span>
+                                <span class="badge bg-success" id="quorumStateTier3">Primary</span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Isolation réseau :</span>
+                                <span class="badge bg-secondary">db-net (internal: true)</span>
+                            </div>
+                        </div>
+                        <p class="mb-0" id="detailsTier3" style="font-size: 0.9rem; color: #cbd5e1;">
+                            Multi-Master synchrone (RPO=0) avec quorum anti-split-brain.
+                        </p>
+                    </div>
+                    <div class="card-footer d-flex justify-content-between text-muted" style="font-size: 0.8rem;">
+                        <span>Sonde : <code>wsrep_cluster_size >= 2</code></span>
+                        <span id="lastCheckTier3">Vérifié à l'instant</span>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Modal Interactif Test SQL MariaDB (/db) -->
+    <div class="pca-modal-backdrop" id="sqlModal">
+        <div class="pca-modal-content">
+            <div class="pca-modal-header">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-warning text-dark">Tier 3</span>
+                    <h5 class="modal-title mb-0 fw-bold">Test Transaction SQL (MariaDB Galera)</h5>
+                </div>
+                <button type="button" class="btn-close-modal" id="closeSqlModalBtn">&times;</button>
+            </div>
+            <div class="pca-modal-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <span class="text-muted" style="font-size: 0.85rem;">Endpoint :</span>
+                        <code>GET /db</code>
+                    </div>
+                    <span id="modalSqlStatusBadge" class="badge bg-success">En attente...</span>
+                </div>
+                
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <div class="metric-box p-2">
+                            <div class="metric-val" id="modalSqlInsertedId" style="font-size: 1.25rem;">--</div>
+                            <div class="metric-label" style="font-size: 0.75rem;">Dernier ID Inséré</div>
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="metric-box p-2">
+                            <div class="metric-val" id="modalSqlTotalRows" style="font-size: 1.25rem;">--</div>
+                            <div class="metric-label" style="font-size: 0.75rem;">Total Lignes en Base</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <div class="text-muted mb-1" style="font-size: 0.85rem;">Réplica Applicatif ayant exécuté la transaction :</div>
+                    <div class="p-2 rounded d-flex justify-content-between align-items-center" style="background: #1e293b; border: 1px solid #334155;">
+                        <span id="modalSqlAppNode" class="fw-bold text-info">--</span>
+                        <span class="text-muted" id="modalSqlLatency" style="font-size: 0.8rem;"></span>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="text-muted mb-1" style="font-size: 0.85rem;">Dernières transactions enregistrées :</div>
+                    <div class="table-responsive rounded" style="max-height: 200px; overflow-y: auto; background: #0b1120; border: 1px solid #1e293b;">
+                        <table class="table table-dark table-sm table-striped mb-0" style="font-size: 0.8rem;">
+                            <thead>
+                                <tr>
+                                    <th>#ID</th>
+                                    <th>Horodatage</th>
+                                    <th>Nœud</th>
+                                    <th>IP Client</th>
+                                </tr>
+                            </thead>
+                            <tbody id="modalSqlTableBody">
+                                <tr><td colspan="4" class="text-center text-muted">Cliquez sur Exécuter pour tester</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="pca-modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm btn-modal-dismiss">Fermer</button>
+                <button type="button" class="btn btn-primary btn-sm" id="executeSqlBtn">&orarr; Exécuter une transaction SQL</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Interactif Sonde Santé (/api/health) -->
+    <div class="pca-modal-backdrop" id="healthModal">
+        <div class="pca-modal-content">
+            <div class="pca-modal-header">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="badge bg-success">Tier 2</span>
+                    <h5 class="modal-title mb-0 fw-bold">Sonde de Santé Applicative</h5>
+                </div>
+                <button type="button" class="btn-close-modal" id="closeHealthModalBtn">&times;</button>
+            </div>
+            <div class="pca-modal-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <span class="text-muted" style="font-size: 0.85rem;">Endpoint :</span>
+                        <code>GET /api/health</code>
+                    </div>
+                    <span id="modalHealthStatusBadge" class="badge bg-success">Vérification...</span>
+                </div>
+
+                <div class="mb-3">
+                    <div class="metric-box p-3 text-center">
+                        <div class="metric-val text-success" id="modalHealthState" style="font-size: 1.5rem;">UP (Opérationnel)</div>
+                        <div class="metric-label">Statut du réplica</div>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded mb-3" style="background: #1e293b; border: 1px solid #334155;">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted" style="font-size: 0.85rem;">Conteneur ayant répondu :</span>
+                        <strong class="text-info" id="modalHealthHostname">--</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted" style="font-size: 0.85rem;">Horodatage serveur :</span>
+                        <span class="text-muted" id="modalHealthTimestamp" style="font-size: 0.85rem;">--</span>
+                    </div>
+                    <div class="d-flex justify-content-between">
+                        <span class="text-muted" style="font-size: 0.85rem;">Temps de réponse :</span>
+                        <span class="text-success fw-bold" id="modalHealthLatency">-- ms</span>
+                    </div>
+                </div>
+            </div>
+            <div class="pca-modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm btn-modal-dismiss">Fermer</button>
+                <button type="button" class="btn btn-success btn-sm" id="executeHealthBtn">&orarr; Re-tester la sonde</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script du Dashboard (Rafraîchissement 2s avec fetch) -->
+    <script src="js/dashboard.js"></script>
+    <script src="js/modals.js"></script>
+</body>
+</html>
